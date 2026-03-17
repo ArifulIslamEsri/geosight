@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GeoSight — Real-Time Field Inspector</title>
+
+  <!-- ArcGIS Maps SDK for JavaScript 4.30 -->
+  <link rel="stylesheet" href="https://js.arcgis.com/4.30/esri/themes/dark/main.css" />
+  <script src="https://js.arcgis.com/4.30/"></script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --bg: #070c10;
+      --surface: #0f1a22;
+      --surface2: #162230;
+      --border: #1e3040;
+      --accent: #00c9a7;
+      --accent2: #2979ff;
+      --accent3: #ff6b35;
+      --warn: #ffb700;
+      --text: #dde4ea;
+      --dim: #6e8494;
+      --muted: #344755;
+    }
+
+    html, body { height: 100%; overflow: hidden; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Instrument Sans', sans-serif;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── TOP BAR */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      height: 48px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      z-index: 10;
+    }
+    .topbar-brand {
+      display: flex; align-items: center; gap: 10px;
+      font-family: 'DM Mono', monospace;
+      font-size: 13px; font-weight: 500;
+      color: var(--accent); letter-spacing: .08em;
+    }
+    .topbar-brand-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--accent);
+      animation: pulse 1.8s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%,100% { opacity: 1; box-shadow: 0 0 0 0 rgba(0,201,167,.4); }
+      50% { opacity: .8; box-shadow: 0 0 0 6px rgba(0,201,167,0); }
+    }
+    .topbar-meta {
+      font-family: 'DM Mono', monospace; font-size: 10px;
+      color: var(--dim); letter-spacing: .1em;
+      display: flex; gap: 24px;
+    }
+    .topbar-meta span { display: flex; align-items: center; gap: 6px; }
+    .topbar-meta .dot {
+      width: 6px; height: 6px; border-radius: 50%;
+    }
+    .topbar-actions { display: flex; gap: 8px; }
+    .btn-sm {
+      font-family: 'DM Mono', monospace; font-size: 10px;
+      letter-spacing: .1em; text-transform: uppercase;
+      padding: 6px 14px; border-radius: 2px; border: none;
+      cursor: pointer; transition: all .2s;
+    }
+    .btn-incident {
+      background: rgba(255,107,53,.15);
+      border: 1px solid rgba(255,107,53,.35);
+      color: var(--accent3);
+    }
+    .btn-incident:hover { background: rgba(255,107,53,.25); }
+    .btn-zone {
+      background: rgba(0,201,167,.12);
+      border: 1px solid rgba(0,201,167,.3);
+      color: var(--accent);
+    }
+    .btn-zone:hover { background: rgba(0,201,167,.22); }
+    .btn-clear {
+      background: rgba(110,132,148,.1);
+      border: 1px solid rgba(110,132,148,.25);
+      color: var(--dim);
+    }
+    .btn-clear:hover { background: rgba(110,132,148,.2); }
+
+    /* ── MAIN LAYOUT */
+    .main {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── SIDEBAR */
+    .sidebar {
+      width: 280px;
+      flex-shrink: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+    }
+
+    .sidebar-section {
+      border-bottom: 1px solid var(--border);
+      padding: 16px;
+    }
+    .sidebar-label {
+      font-family: 'DM Mono', monospace; font-size: 9px;
+      color: var(--muted); letter-spacing: .18em;
+      text-transform: uppercase; margin-bottom: 12px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .sidebar-label .live-badge {
+      font-size: 8px; color: var(--accent);
+      border: 1px solid rgba(0,201,167,.3);
+      padding: 2px 7px; border-radius: 2px;
+      animation: pulse-border 2s ease-in-out infinite;
+    }
+    @keyframes pulse-border {
+      0%,100% { border-color: rgba(0,201,167,.3); }
+      50% { border-color: rgba(0,201,167,.7); }
+    }
+
+    /* Agent cards */
+    .agent-card {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 12px;
+      margin-bottom: 8px;
+      transition: border-color .2s;
+    }
+    .agent-card:hover { border-color: rgba(0,201,167,.3); }
+    .agent-card.active { border-left: 2px solid var(--accent); }
+    .agent-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 8px;
+    }
+    .agent-name {
+      font-family: 'DM Mono', monospace; font-size: 11px;
+      font-weight: 500; color: var(--text);
+    }
+    .agent-status {
+      font-family: 'DM Mono', monospace; font-size: 9px;
+      padding: 2px 7px; border-radius: 2px;
+    }
+    .status-active { color: var(--accent); background: rgba(0,201,167,.1); }
+    .status-idle   { color: var(--warn);  background: rgba(255,183,0,.1); }
+    .status-offline{ color: var(--dim);   background: rgba(110,132,148,.1); }
+    .agent-coords {
+      font-family: 'DM Mono', monospace; font-size: 9px;
+      color: var(--dim); margin-bottom: 4px;
+    }
+    .agent-meta {
+      font-size: 11px; color: var(--muted);
+    }
+
+    /* Incident list */
+    .incident-item {
+      display: flex; gap: 10px; align-items: flex-start;
+      padding: 10px 12px;
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 3px; margin-bottom: 8px;
+      border-left: 2px solid var(--accent3);
+    }
+    .incident-icon { font-size: 14px; flex-shrink: 0; margin-top: 1px; }
+    .incident-title {
+      font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 3px;
+    }
+    .incident-meta {
+      font-family: 'DM Mono', monospace; font-size: 9px; color: var(--dim);
+    }
+
+    /* Stats */
+    .stats-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+    }
+    .stat-box {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 3px; padding: 12px; text-align: center;
+    }
+    .stat-num {
+      font-family: 'DM Mono', monospace; font-size: 22px;
+      font-weight: 500; line-height: 1; margin-bottom: 5px;
+    }
+    .stat-label {
+      font-family: 'DM Mono', monospace; font-size: 8px;
+      color: var(--muted); letter-spacing: .1em; text-transform: uppercase;
+    }
+
+    /* Activity log */
+    .log-entry {
+      display: flex; gap: 8px; align-items: flex-start;
+      padding: 7px 0;
+      border-bottom: 1px solid rgba(30,48,64,.5);
+      font-size: 11px;
+    }
+    .log-time {
+      font-family: 'DM Mono', monospace; font-size: 9px;
+      color: var(--muted); flex-shrink: 0; min-width: 44px; margin-top: 1px;
+    }
+    .log-text { color: var(--dim); line-height: 1.4; }
+    .log-text strong { color: var(--text); font-weight: 600; }
+
+    /* ── MAP */
+    #map-container {
+      flex: 1;
+      position: relative;
+    }
+    #viewDiv { width: 100%; height: 100%; }
+
+    /* Map overlays */
+    .map-badge {
+      position: absolute;
+      font-family: 'DM Mono', monospace; font-size: 9px;
+      background: rgba(7,12,16,.88);
+      border: 1px solid var(--border);
+      border-radius: 2px; padding: 5px 10px;
+      color: var(--accent); letter-spacing: .1em;
+      pointer-events: none;
+    }
+    .map-badge.top-left { top: 14px; left: 14px; }
+    .map-badge.top-right { top: 14px; right: 14px; }
+    .map-badge.bottom-left { bottom: 40px; left: 14px; }
+
+    .sdk-badge {
+      position: absolute; bottom: 40px; right: 14px;
+      font-family: 'DM Mono', monospace; font-size: 9px;
+      background: rgba(7,12,16,.88);
+      border: 1px solid rgba(0,201,167,.25);
+      border-radius: 2px; padding: 5px 12px;
+      color: var(--accent); letter-spacing: .1em;
+      pointer-events: none;
+    }
+
+    /* mode indicator */
+    #mode-indicator {
+      position: absolute; top: 14px; left: 50%;
+      transform: translateX(-50%);
+      font-family: 'DM Mono', monospace; font-size: 10px;
+      background: rgba(41,121,255,.15);
+      border: 1px solid rgba(41,121,255,.4);
+      border-radius: 2px; padding: 6px 16px;
+      color: var(--accent2); letter-spacing: .1em;
+      display: none;
+    }
+
+    /* toast */
+    #toast {
+      position: absolute; bottom: 80px; left: 50%;
+      transform: translateX(-50%);
+      font-family: 'DM Mono', monospace; font-size: 11px;
+      background: var(--surface); border: 1px solid var(--accent);
+      border-radius: 2px; padding: 8px 20px;
+      color: var(--accent); letter-spacing: .08em;
+      opacity: 0; transition: opacity .3s;
+      pointer-events: none; white-space: nowrap;
+    }
+    #toast.show { opacity: 1; }
+
+    /* esri widget overrides */
+    .esri-ui-corner { gap: 6px; }
+    .esri-component { border-radius: 2px !important; }
+  </style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div class="topbar">
+  <div class="topbar-brand">
+    <div class="topbar-brand-dot"></div>
+    GeoSight
+    <span style="color:var(--muted);font-weight:300">/ Field Inspector</span>
+  </div>
+  <div class="topbar-meta">
+    <span><span class="dot" style="background:var(--accent)"></span>3 agents online</span>
+    <span><span class="dot" style="background:var(--accent3)"></span>1 active incident</span>
+    <span id="clock" style="color:var(--dim)"></span>
+  </div>
+  <div class="topbar-actions">
+    <button class="btn-sm btn-zone" onclick="startZoneMode()">+ Draw Zone</button>
+    <button class="btn-sm btn-incident" onclick="addRandomIncident()">+ Log Incident</button>
+    <button class="btn-sm btn-clear" onclick="clearAll()">Clear All</button>
+  </div>
+</div>
+
+<!-- MAIN -->
+<div class="main">
+
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+
+    <!-- Agents -->
+    <div class="sidebar-section">
+      <div class="sidebar-label">
+        Live Agents
+        <span class="live-badge">LIVE</span>
+      </div>
+
+      <div class="agent-card active" id="card-a1">
+        <div class="agent-header">
+          <span class="agent-name">● AGENT_01</span>
+          <span class="agent-status status-active">ACTIVE</span>
+        </div>
+        <div class="agent-coords" id="coords-a1">34.0522° N, 118.2437° W</div>
+        <div class="agent-meta">Zone A · Last update: just now</div>
+      </div>
+
+      <div class="agent-card active" id="card-a2">
+        <div class="agent-header">
+          <span class="agent-name" style="color:var(--accent2)">● AGENT_02</span>
+          <span class="agent-status status-active">ACTIVE</span>
+        </div>
+        <div class="agent-coords" id="coords-a2">34.0489° N, 118.2601° W</div>
+        <div class="agent-meta">Zone B · Last update: just now</div>
+      </div>
+
+      <div class="agent-card" id="card-a3">
+        <div class="agent-header">
+          <span class="agent-name" style="color:var(--warn)">● AGENT_03</span>
+          <span class="agent-status status-idle">IDLE</span>
+        </div>
+        <div class="agent-coords" id="coords-a3">34.0601° N, 118.2312° W</div>
+        <div class="agent-meta">Zone C · Last update: 2m ago</div>
+      </div>
+    </div>
+
+    <!-- Incidents -->
+    <div class="sidebar-section">
+      <div class="sidebar-label">Active Incidents</div>
+      <div id="incident-list">
+        <div class="incident-item">
+          <div class="incident-icon">▲</div>
+          <div>
+            <div class="incident-title">Hazardous Spill — Zone B</div>
+            <div class="incident-meta">34.0489°N · Logged 09:14 · OPEN</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stats -->
+    <div class="sidebar-section">
+      <div class="sidebar-label">Session Stats</div>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-num" style="color:var(--accent)" id="stat-agents">3</div>
+          <div class="stat-label">Agents</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-num" style="color:var(--accent3)" id="stat-incidents">1</div>
+          <div class="stat-label">Incidents</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-num" style="color:var(--accent2)" id="stat-updates">0</div>
+          <div class="stat-label">Updates</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-num" style="color:var(--warn)" id="stat-zones">0</div>
+          <div class="stat-label">Zones</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Activity log -->
+    <div class="sidebar-section" style="flex:1">
+      <div class="sidebar-label">Activity Log</div>
+      <div id="log-list"></div>
+    </div>
+
+  </div>
+
+  <!-- MAP -->
+  <div id="map-container">
+    <div id="viewDiv"></div>
+    <div class="map-badge top-left">ArcGIS Maps SDK 4.30</div>
+    <div class="map-badge top-right" id="coord-display">Hover map for coordinates</div>
+    <div class="sdk-badge">Built by Ariful Islam · Esri Support Analyst II</div>
+    <div id="mode-indicator">ZONE DRAW MODE — Click to add points, double-click to finish</div>
+    <div id="toast"></div>
+  </div>
+
+</div>
+
+<script>
+require([
+  "esri/Map",
+  "esri/views/MapView",
+  "esri/layers/GraphicsLayer",
+  "esri/Graphic",
+  "esri/geometry/Point",
+  "esri/geometry/Polygon",
+  "esri/symbols/SimpleMarkerSymbol",
+  "esri/symbols/SimpleLineSymbol",
+  "esri/symbols/SimpleFillSymbol",
+  "esri/symbols/TextSymbol",
+  "esri/widgets/Zoom",
+  "esri/widgets/Compass",
+  "esri/widgets/ScaleBar",
+  "esri/geometry/geometryEngine",
+  "esri/PopupTemplate"
+], function(
+  Map, MapView, GraphicsLayer, Graphic, Point, Polygon,
+  SimpleMarkerSymbol, SimpleLineSymbol, SimpleFillSymbol, TextSymbol,
+  Zoom, Compass, ScaleBar, geometryEngine, PopupTemplate
+) {
+
+  // ── MAP SETUP
+  const map = new Map({ basemap: "dark-gray-vector" });
+
+  const view = new MapView({
+    container: "viewDiv",
+    map: map,
+    center: [-118.25, 34.052],
+    zoom: 13,
+    ui: { components: [] }
+  });
+
+  // Zoom + compass widgets
+  view.ui.add(new Zoom({ view }), "bottom-right");
+  view.ui.add(new ScaleBar({ view, unit: "metric" }), "bottom-left");
+
+  // Layers
+  const agentLayer    = new GraphicsLayer({ title: "Agents" });
+  const incidentLayer = new GraphicsLayer({ title: "Incidents" });
+  const zoneLayer     = new GraphicsLayer({ title: "Zones" });
+  const trailLayer    = new GraphicsLayer({ title: "Trails" });
+  map.addMany([trailLayer, zoneLayer, incidentLayer, agentLayer]);
+
+  // ── AGENT STATE
+  const agents = {
+    a1: { lon: -118.2437, lat: 34.0522, color: [0, 201, 167], name: "AGENT_01", trails: [] },
+    a2: { lon: -118.2601, lat: 34.0489, color: [41, 121, 255], name: "AGENT_02", trails: [] },
+    a3: { lon: -118.2312, lat: 34.0601, color: [255, 183, 0],  name: "AGENT_03", trails: [] }
+  };
+
+  let updateCount = 0;
+  let incidentCount = 1;
+  let zoneCount = 0;
+
+  // ── DRAW AGENTS
+  function drawAgent(id) {
+    const a = agents[id];
+    const pt = { type: "point", longitude: a.lon, latitude: a.lat };
+
+    // Outer pulse ring
+    const ring = new Graphic({
+      geometry: pt,
+      symbol: new SimpleMarkerSymbol({
+        style: "circle",
+        color: [a.color[0], a.color[1], a.color[2], 0.12],
+        size: 28,
+        outline: { color: [...a.color, 180], width: 1.5 }
+      }),
+      attributes: { type: "agent-ring", id }
+    });
+
+    // Core dot
+    const dot = new Graphic({
+      geometry: pt,
+      symbol: new SimpleMarkerSymbol({
+        style: "circle",
+        color: [...a.color, 255],
+        size: 10,
+        outline: { color: [7, 12, 16, 255], width: 2 }
+      }),
+      attributes: { type: "agent-dot", id, name: a.name },
+      popupTemplate: new PopupTemplate({
+        title: a.name,
+        content: `<b>Status:</b> Active<br>
+                  <b>Coords:</b> ${a.lat.toFixed(4)}°N, ${Math.abs(a.lon).toFixed(4)}°W<br>
+                  <b>Layer:</b> Agents (GraphicsLayer)<br>
+                  <b>SDK Feature:</b> SimpleMarkerSymbol`
+      })
+    });
+
+    // Remove old, add new
+    const old = agentLayer.graphics.filter(g =>
+      g.attributes && g.attributes.id === id
+    );
+    agentLayer.removeMany(old.toArray());
+    agentLayer.addMany([ring, dot]);
+  }
+
+  // Draw all agents initially
+  Object.keys(agents).forEach(drawAgent);
+
+  // ── SIMULATED MOVEMENT (fake WebSocket)
+  function moveAgents() {
+    // Only move a1 and a2 (a3 is idle)
+    ["a1", "a2"].forEach(id => {
+      const a = agents[id];
+
+      // Save trail point
+      a.trails.push({ lon: a.lon, lat: a.lat });
+      if (a.trails.length > 8) a.trails.shift();
+
+      // Draw trail
+      const oldTrails = trailLayer.graphics.filter(g =>
+        g.attributes && g.attributes.trailId === id
+      );
+      trailLayer.removeMany(oldTrails.toArray());
+
+      if (a.trails.length > 1) {
+        const paths = [a.trails.map(t => [t.lon, t.lat])];
+        trailLayer.add(new Graphic({
+          geometry: { type: "polyline", paths },
+          symbol: new SimpleLineSymbol({
+            color: [...a.color, 80],
+            width: 1.5,
+            style: "dash"
+          }),
+          attributes: { trailId: id }
+        }));
+      }
+
+      // Small random drift
+      a.lon += (Math.random() - 0.5) * 0.002;
+      a.lat += (Math.random() - 0.5) * 0.002;
+
+      drawAgent(id);
+
+      // Update sidebar coords
+      document.getElementById(`coords-${id}`).textContent =
+        `${a.lat.toFixed(4)}° N, ${Math.abs(a.lon).toFixed(4)}° W`;
+    });
+
+    updateCount++;
+    document.getElementById("stat-updates").textContent = updateCount;
+
+    // Log every 5 updates
+    if (updateCount % 5 === 0) {
+      const a = agents["a1"];
+      addLog(`<strong>AGENT_01</strong> position updated → ${a.lat.toFixed(4)}°N`);
+    }
+  }
+
+  // Start "live" updates every 2 seconds
+  setInterval(moveAgents, 2000);
+
+  // ── ADD INCIDENT
+  const incidentTypes = [
+    "Structural Damage", "Gas Leak", "Flooding", "Power Outage",
+    "Medical Emergency", "Fire Hazard", "Road Closure"
+  ];
+
+  window.addRandomIncident = function() {
+    const center = view.center;
+    const lon = center.longitude + (Math.random() - 0.5) * 0.04;
+    const lat = center.latitude  + (Math.random() - 0.5) * 0.04;
+    const type = incidentTypes[Math.floor(Math.random() * incidentTypes.length)];
+
+    incidentLayer.add(new Graphic({
+      geometry: { type: "point", longitude: lon, latitude: lat },
+      symbol: new SimpleMarkerSymbol({
+        style: "triangle",
+        color: [255, 107, 53, 220],
+        size: 14,
+        outline: { color: [7, 12, 16], width: 2 }
+      }),
+      attributes: { type: "incident", name: type },
+      popupTemplate: new PopupTemplate({
+        title: "⚠ " + type,
+        content: `<b>Coords:</b> ${lat.toFixed(4)}°N, ${Math.abs(lon).toFixed(4)}°W<br>
+                  <b>Status:</b> OPEN<br>
+                  <b>Layer:</b> Incidents (GraphicsLayer)<br>
+                  <b>SDK Feature:</b> SimpleMarkerSymbol (triangle)`
+      })
+    }));
+
+    incidentCount++;
+    document.getElementById("stat-incidents").textContent = incidentCount;
+
+    // Add to sidebar
+    const now = new Date();
+    const timeStr = now.getHours().toString().padStart(2,'0') + ':' +
+                    now.getMinutes().toString().padStart(2,'0');
+    const item = document.createElement("div");
+    item.className = "incident-item";
+    item.innerHTML = `<div class="incident-icon">▲</div>
+      <div>
+        <div class="incident-title">${type}</div>
+        <div class="incident-meta">${lat.toFixed(4)}°N · Logged ${timeStr} · OPEN</div>
+      </div>`;
+    document.getElementById("incident-list").prepend(item);
+
+    addLog(`<strong>INCIDENT</strong> logged — ${type}`);
+    showToast("Incident logged: " + type);
+  };
+
+  // ── ZONE DRAWING MODE
+  let zoneMode = false;
+  let zonePoints = [];
+  let previewLine = null;
+
+  window.startZoneMode = function() {
+    zoneMode = true;
+    zonePoints = [];
+    document.getElementById("mode-indicator").style.display = "block";
+    showToast("Zone mode: click to add vertices, double-click to close");
+  };
+
+  view.on("click", function(evt) {
+    if (!zoneMode) return;
+    zonePoints.push([evt.mapPoint.longitude, evt.mapPoint.latitude]);
+
+    // Preview as line
+    if (previewLine) zoneLayer.remove(previewLine);
+    if (zonePoints.length > 1) {
+      previewLine = new Graphic({
+        geometry: { type: "polyline", paths: [zonePoints] },
+        symbol: new SimpleLineSymbol({
+          color: [0, 201, 167, 180], width: 2, style: "dash"
+        }),
+        attributes: { preview: true }
+      });
+      zoneLayer.add(previewLine);
+    }
+  });
+
+  view.on("double-click", function(evt) {
+    if (!zoneMode || zonePoints.length < 3) return;
+    evt.stopPropagation();
+
+    zoneMode = false;
+    document.getElementById("mode-indicator").style.display = "none";
+
+    // Remove preview
+    if (previewLine) { zoneLayer.remove(previewLine); previewLine = null; }
+    const oldPreviews = zoneLayer.graphics.filter(g => g.attributes && g.attributes.preview);
+    zoneLayer.removeMany(oldPreviews.toArray());
+
+    // Close polygon
+    const rings = [[...zonePoints, zonePoints[0]]];
+    zoneCount++;
+    const label = "Zone " + String.fromCharCode(64 + zoneCount);
+
+    zoneLayer.add(new Graphic({
+      geometry: { type: "polygon", rings },
+      symbol: new SimpleFillSymbol({
+        color: [0, 201, 167, 25],
+        outline: { color: [0, 201, 167, 180], width: 1.5, style: "dash" }
+      }),
+      attributes: { type: "zone", name: label },
+      popupTemplate: new PopupTemplate({
+        title: label,
+        content: `<b>Vertices:</b> ${zonePoints.length}<br>
+                  <b>Layer:</b> Zones (GraphicsLayer)<br>
+                  <b>SDK Feature:</b> SimpleFillSymbol`
+      })
+    }));
+
+    document.getElementById("stat-zones").textContent = zoneCount;
+    addLog(`<strong>${label}</strong> drawn — ${zonePoints.length} vertices`);
+    showToast(label + " saved");
+    zonePoints = [];
+  });
+
+  // ── CLEAR ALL
+  window.clearAll = function() {
+    incidentLayer.removeAll();
+    zoneLayer.removeAll();
+    trailLayer.removeAll();
+    incidentCount = 0;
+    zoneCount = 0;
+    document.getElementById("stat-incidents").textContent = 0;
+    document.getElementById("stat-zones").textContent = 0;
+    document.getElementById("incident-list").innerHTML = "";
+    addLog("All graphics cleared");
+    showToast("Cleared all graphics");
+  };
+
+  // ── HOVER COORDS
+  view.on("pointer-move", function(evt) {
+    const pt = view.toMap({ x: evt.x, y: evt.y });
+    if (!pt) return;
+    document.getElementById("coord-display").textContent =
+      `${pt.latitude.toFixed(4)}° N  ${Math.abs(pt.longitude).toFixed(4)}° W`;
+  });
+
+  // ── CLOCK
+  function updateClock() {
+    const now = new Date();
+    document.getElementById("clock").textContent =
+      now.toLocaleTimeString("en-US", { hour12: false });
+  }
+  updateClock();
+  setInterval(updateClock, 1000);
+
+  // ── ACTIVITY LOG
+  function addLog(html) {
+    const now = new Date();
+    const t = now.getHours().toString().padStart(2,'0') + ':' +
+              now.getMinutes().toString().padStart(2,'0');
+    const el = document.createElement("div");
+    el.className = "log-entry";
+    el.innerHTML = `<span class="log-time">${t}</span><span class="log-text">${html}</span>`;
+    const list = document.getElementById("log-list");
+    list.prepend(el);
+    // Keep max 20 entries
+    while (list.children.length > 20) list.removeChild(list.lastChild);
+  }
+
+  // ── TOAST
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    setTimeout(() => t.classList.remove("show"), 2500);
+  }
+
+  window.showToast = showToast;
+
+  // Initial log entries
+  view.when(() => {
+    addLog("Map view initialized — <strong>ArcGIS Maps SDK 4.30</strong>");
+    addLog("<strong>AGENT_01</strong> connected · Zone A");
+    addLog("<strong>AGENT_02</strong> connected · Zone B");
+    addLog("<strong>AGENT_03</strong> connected · Zone C (idle)");
+    addLog("WebSocket simulation active — updates every 2s");
+  });
+
+});
+</script>
+</body>
+</html>
